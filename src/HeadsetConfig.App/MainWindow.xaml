@@ -219,9 +219,23 @@
                                     </WrapPanel>
                                     <DockPanel>
                                         <Button DockPanel.Dock="Right" Content="Zerar" Click="OnEqReset" />
-                                        <TextBlock Text="Arraste as barras para ajustar cada faixa (−12 a +12 dB)." Style="{StaticResource Hint}" VerticalAlignment="Center" />
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <RadioButton x:Name="EqViewSimple" GroupName="eqview" Content="Simples" Margin="0,0,16,0" Click="OnEqViewClick"
+                                                         ToolTip="Poucos controles com nomes do dia a dia" />
+                                            <RadioButton x:Name="EqViewAdvanced" GroupName="eqview" Content="Avançado" Click="OnEqViewClick"
+                                                         ToolTip="Ajuste fino de cada uma das 10 faixas de frequência" />
+                                        </StackPanel>
                                     </DockPanel>
-                                    <UniformGrid x:Name="EqBands" Rows="1" Margin="0,16,0,0" Height="220" />
+                                    <StackPanel x:Name="SimpleEqPanel" Margin="0,12,0,0">
+                                        <TextBlock Text="Arraste para a direita para ter mais, para a esquerda para ter menos. No meio, o som fica como veio."
+                                                   Style="{StaticResource Hint}" TextWrapping="Wrap" />
+                                        <StackPanel x:Name="SimpleEqControls" Margin="0,8,0,0" />
+                                    </StackPanel>
+                                    <StackPanel x:Name="AdvancedEqPanel" Visibility="Collapsed" Margin="0,12,0,0">
+                                        <TextBlock Text="Arraste as barras para ajustar cada faixa (−12 a +12 dB). Números menores são sons mais graves."
+                                                   Style="{StaticResource Hint}" TextWrapping="Wrap" />
+                                        <UniformGrid x:Name="EqBands" Rows="1" Margin="0,16,0,0" Height="220" />
+                                    </StackPanel>
                                 </StackPanel>
                             </StackPanel>
                         </Border>

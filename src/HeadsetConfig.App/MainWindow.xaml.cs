@@ -24,6 +24,10 @@ public partial class MainWindow : Window
     private readonly Dictionary<Ambience, RadioButton> _ambienceButtons = [];
     private readonly Slider[] _eqSliders = new Slider[Headset.EqBands];
     private readonly TextBlock[] _eqLabels = new TextBlock[Headset.EqBands];
+    private readonly Slider[] _simpleSliders = new Slider[SimpleEq.Controls.Count];
+    private readonly TextBlock[] _simpleLabels = new TextBlock[SimpleEq.Controls.Count];
+    private bool _fromSimple;     // faixas sendo movidas pelos controles simples
+    private bool _updatingSimple; // controles simples acompanhando as faixas
 
     private SerialTransport? _transport;
     private Headset? _headset;
@@ -248,6 +252,7 @@ public partial class MainWindow : Window
             slider.ValueChanged += (_, e) =>
             {
                 _eqLabels[index].Text = $"{e.NewValue:+0;−0;0}";
+                if (!_fromSimple) SyncSimpleFromBands();
                 if (_syncing) return;
                 if (!_applyingProfile) ClearProfileSelection(); // mexeu na mão: não é mais a predefinição salva
                 _eqDebounce.Stop();
@@ -264,6 +269,75 @@ public partial class MainWindow : Window
             column.Children.Add(slider);
             EqBands.Children.Add(column);
         }
+
+        for (var i = 0; i < SimpleEq.Controls.Count; i++)
+        {
+            var control = SimpleEq.Controls[i];
+            var slider = new Slider
+            {
+                Minimum = SimpleEq.Min, Maximum = SimpleEq.Max, TickFrequency = 1, IsSnapToTickEnabled = true,
+                IsMoveToPointEnabled = true, VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = control.Description,
+            };
+            System.Windows.Automation.AutomationProperties.SetName(slider, control.Name);
+            var value = new TextBlock { Width = 56, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Text = "Normal" };
+            var text = new StackPanel { Width = 260, Margin = new Thickness(0, 0, 16, 0), VerticalAlignment = VerticalAlignment.Center };
+            text.Children.Add(new TextBlock { Text = control.Name, FontWeight = FontWeights.SemiBold });
+            text.Children.Add(new TextBlock { Text = control.Description, Style = (Style)FindResource("Hint"), TextWrapping = TextWrapping.Wrap });
+
+            var index = i;
+            slider.ValueChanged += (_, e) =>
+            {
+                var v = (int)e.NewValue;
+                _simpleLabels[index].Text = v == 0 ? "Normal" : $"{v:+0;−0}";
+                if (_updatingSimple) return;
+                _fromSimple = true;
+                try
+                {
+                    var gains = SimpleEq.Compose(_simpleSliders.Select(s => (int)s.Value).ToArray());
+                    for (var b = 0; b < _eqSliders.Length; b++) _eqSliders[b].Value = gains[b];
+                }
+                finally { _fromSimple = false; }
+            };
+            _simpleSliders[i] = slider;
+            _simpleLabels[i] = value;
+
+            var row = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
+            DockPanel.SetDock(text, Dock.Left);
+            DockPanel.SetDock(value, Dock.Right);
+            row.Children.Add(text);
+            row.Children.Add(value);
+            row.Children.Add(slider);
+            SimpleEqControls.Children.Add(row);
+        }
+        ShowEqView(App.Settings.SimpleEq);
+    }
+
+    /// <summary>Faixas mudaram por outro caminho (headset, predefinição, modo avançado): reposiciona os controles simples.</summary>
+    private void SyncSimpleFromBands()
+    {
+        if (_simpleSliders[^1] is null) return; // ainda montando a tela
+        var values = SimpleEq.Estimate(CurrentGains);
+        _updatingSimple = true;
+        try { for (var i = 0; i < values.Length; i++) _simpleSliders[i].Value = values[i]; }
+        finally { _updatingSimple = false; }
+    }
+
+    private void ShowEqView(bool simple)
+    {
+        EqViewSimple.IsChecked = simple;
+        EqViewAdvanced.IsChecked = !simple;
+        SimpleEqPanel.Visibility = Show(simple);
+        AdvancedEqPanel.Visibility = Show(!simple);
+    }
+
+    private void OnEqViewClick(object sender, RoutedEventArgs e)
+    {
+        var simple = sender == EqViewSimple;
+        ShowEqView(simple);
+        if (App.Settings.SimpleEq == simple) return;
+        App.Settings.SimpleEq = simple;
+        App.Settings.Save();
     }
 
     // ---------- conexão ----------
@@ -414,7 +488,7 @@ public partial class MainWindow : Window
 
             _presetButtons[h.EqPreset].IsChecked = true;
             CustomEqPanel.Visibility = Show(h.EqPreset == EqPreset.Custom);
-            if (!_eqDebounce.IsEnabled && !EqBands.IsMouseCaptureWithin)
+            if (!_eqDebounce.IsEnabled && !EqBands.IsMouseCaptureWithin && !SimpleEqControls.IsMouseCaptureWithin)
                 for (var i = 0; i < _eqSliders.Length; i++) _eqSliders[i].Value = h.CustomEq[i];
 
             _ambienceButtons[h.Ambience].IsChecked = true;

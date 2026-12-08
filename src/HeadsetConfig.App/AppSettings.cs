@@ -28,6 +28,9 @@ public sealed class AppSettings
     /// <summary>Reaplicar <see cref="Headset"/> quando o headset é conectado (ele volta ao padrão de fábrica ao perder energia).</summary>
     public bool RestoreOnConnect { get; set; } = true;
 
+    /// <summary>EQ personalizado no modo simples (graves, clareza…) em vez das 10 faixas.</summary>
+    public bool SimpleEq { get; set; } = true;
+
     /// <summary>Últimas configurações escolhidas para o headset.</summary>
     public HeadsetSettings? Headset { get; set; }
 
