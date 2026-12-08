@@ -3,6 +3,9 @@
     <Project Path="src/HeadsetConfig.App/HeadsetConfig.App.csproj" />
     <Project Path="src/HeadsetConfig.Core/HeadsetConfig.Core.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/HeadsetConfig.Core.Tests/HeadsetConfig.Core.Tests.csproj" />
+  </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/SerialProbe/SerialProbe.csproj" />
   </Folder>

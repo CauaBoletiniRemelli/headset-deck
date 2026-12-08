@@ -79,3 +79,22 @@ Descrito a partir do comportamento do software original. É identificado pela re
 - EQ, gravação: `21 [preset]` e, para o personalizado, também `22 [10 ganhos]`.
 - Ambiente, leitura: `[ambiente]`. A gravação é igual à do firmware atual.
 - Surround: o estado chega por notificação (`A0`, com `[ligado] [extras…]`). Na gravação o app original manda `[ligado] 00 01 02`.
+
+## Arquivo de predefinições de EQ (do app, não do headset)
+
+Usado na exportação, na importação e no armazenamento local (`%APPDATA%\HeadsetDeck\eq-presets.json`):
+
+```json
+{
+  "format": "headset-deck-eq",
+  "version": 1,
+  "bands_hz": [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000],
+  "presets": [
+    { "name": "Graves", "gains_db": [6, 4, 2, 0, 0, 0, 0, 0, 0, -3] }
+  ]
+}
+```
+
+`gains_db` tem 10 inteiros, um por faixa em `bands_hz`. Na importação, valores fora de −12…+12 são ajustados ao limite,
+nomes com mais de 40 caracteres são cortados, e nomes repetidos ganham " (2)", " (3)"…
+`bands_hz` é informativo. Arquivos com `version` maior que a suportada são recusados com um pedido para atualizar o app.

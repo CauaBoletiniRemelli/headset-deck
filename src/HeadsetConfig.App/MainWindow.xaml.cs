@@ -23,6 +23,9 @@ public partial class MainWindow : Window
     private DetectedHeadset? _detected;
     private string? _portProblem;
     private bool _syncing; // evita que atualizar a tela dispare comandos
+    private List<EqProfile> _profiles = EqProfileStore.Load();
+    private bool _applyingProfile;     // barras sendo movidas por uma predefinição escolhida
+    private bool _updatingProfileList; // lista sendo recarregada: não aplicar a seleção
 
     private static readonly (EqPreset Preset, string Label)[] Presets =
     [
@@ -46,8 +49,15 @@ public partial class MainWindow : Window
         _batteryTimer.Tick += (_, _) => _headset?.RequestBattery();
         _eqDebounce.Tick += (_, _) => { _eqDebounce.Stop(); _headset?.SetCustomEq(_eqSliders.Select(s => (int)s.Value).ToArray()); };
 
-        Loaded += (_, _) => Connect();
-        Closed += (_, _) => { _meterTimer.Stop(); _batteryTimer.Stop(); Disconnect(); _audio.Dispose(); };
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnSystemPreferenceChanged;
+
+        RefreshProfileList(null);
+        Loaded += (_, _) => { SyncTheme(); Connect(); };
+        Closed += (_, _) =>
+        {
+            Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnSystemPreferenceChanged;
+            _meterTimer.Stop(); _batteryTimer.Stop(); Disconnect(); _audio.Dispose();
+        };
     }
 
     private void BuildSoundControls()
@@ -87,7 +97,10 @@ public partial class MainWindow : Window
             slider.ValueChanged += (_, e) =>
             {
                 _eqLabels[index].Text = $"{e.NewValue:+0;−0;0}";
-                if (!_syncing) { _eqDebounce.Stop(); _eqDebounce.Start(); }
+                if (_syncing) return;
+                if (!_applyingProfile) ClearProfileSelection(); // mexeu na mão: não é mais a predefinição salva
+                _eqDebounce.Stop();
+                _eqDebounce.Start();
             };
             _eqSliders[i] = slider;
             _eqLabels[i] = value;
@@ -181,7 +194,7 @@ public partial class MainWindow : Window
         var notices = new List<string>();
         if (_portProblem is not null)
             notices.Add(_portProblem);
-        else if (h is null && Nav.SelectedIndex > 0)
+        else if (h is null && Nav.SelectedIndex is 1 or 2)
             notices.Add("Conecte o headset para usar estes recursos.");
         if (_detected is { Model.Tested: false })
             notices.Add($"Suporte experimental: este modelo ({_detected.Model.UsbId}) ainda não foi testado. " +
@@ -297,14 +310,197 @@ public partial class MainWindow : Window
         foreach (var slider in _eqSliders) slider.Value = 0;
     }
 
+    // ---------- predefinições de EQ do usuário ----------
+
+    private const string ProfileFileFilter = "Predefinição de EQ (*.json)|*.json|Todos os arquivos (*.*)|*.*";
+
+    private EqProfile? SelectedProfile => ProfileList.SelectedItem as EqProfile;
+    private int[] CurrentGains => _eqSliders.Select(s => (int)s.Value).ToArray();
+
+    private void RefreshProfileList(EqProfile? select)
+    {
+        _updatingProfileList = true;
+        _profiles = _profiles.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        ProfileList.ItemsSource = _profiles;
+        ProfileList.SelectedItem = select;
+        ProfileDeleteButton.IsEnabled = select is not null;
+        _updatingProfileList = false;
+    }
+
+    private void ClearProfileSelection()
+    {
+        if (SelectedProfile is null) return;
+        _updatingProfileList = true;
+        ProfileList.SelectedItem = null;
+        ProfileDeleteButton.IsEnabled = false;
+        _updatingProfileList = false;
+    }
+
+    private void OnProfileSelected(object sender, SelectionChangedEventArgs e)
+    {
+        ProfileDeleteButton.IsEnabled = SelectedProfile is not null;
+        if (_updatingProfileList || SelectedProfile is not { } profile) return;
+
+        // Move as barras; o envio ao headset sai pelo mesmo atraso usado ao arrastar.
+        _applyingProfile = true;
+        for (var i = 0; i < _eqSliders.Length; i++) _eqSliders[i].Value = profile.Gains[i];
+        _applyingProfile = false;
+    }
+
+    private bool PersistProfiles()
+    {
+        try
+        {
+            EqProfileStore.Save(_profiles);
+            return true;
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, $"Não foi possível salvar as predefinições:\n{ex.Message}", "Headset Deck",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+            return false;
+        }
+    }
+
+    private void OnProfileSave(object sender, RoutedEventArgs e)
+    {
+        var name = NameDialog.Ask(this, "Salvar predefinição", "Nome da predefinição:", SelectedProfile?.Name ?? "",
+            EqProfile.MaxNameLength);
+        if (name is null) return;
+
+        var existing = _profiles.FindIndex(p => string.Equals(p.Name, name, StringComparison.CurrentCultureIgnoreCase));
+        if (existing >= 0 && MessageBox.Show(this, $"Já existe uma predefinição chamada \"{_profiles[existing].Name}\". Substituir?",
+                "Headset Deck", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return;
+
+        var profile = new EqProfile(name, CurrentGains);
+        if (existing >= 0) _profiles[existing] = profile; else _profiles.Add(profile);
+        if (PersistProfiles()) RefreshProfileList(profile);
+    }
+
+    private void OnProfileDelete(object sender, RoutedEventArgs e)
+    {
+        if (SelectedProfile is not { } profile) return;
+        if (MessageBox.Show(this, $"Excluir a predefinição \"{profile.Name}\"?", "Headset Deck",
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return;
+        _profiles.Remove(profile);
+        if (PersistProfiles()) RefreshProfileList(null);
+    }
+
+    private void OnProfileImport(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Importar predefinições de EQ", Filter = ProfileFileFilter, Multiselect = true,
+        };
+        if (dialog.ShowDialog(this) != true) return;
+
+        var imported = new List<EqProfile>();
+        var errors = new List<string>();
+        foreach (var path in dialog.FileNames)
+        {
+            try
+            {
+                foreach (var p in EqProfileFile.Parse(System.IO.File.ReadAllText(path)))
+                {
+                    var unique = p with { Name = EqProfileFile.UniqueName(p.Name, _profiles.Select(x => x.Name)) };
+                    _profiles.Add(unique);
+                    imported.Add(unique);
+                }
+            }
+            catch (Exception ex) when (ex is FormatException or System.IO.IOException or UnauthorizedAccessException)
+            {
+                errors.Add($"{System.IO.Path.GetFileName(path)}: {ex.Message}");
+            }
+        }
+
+        if (imported.Count > 0 && PersistProfiles()) RefreshProfileList(SelectedProfile);
+
+        var message = imported.Count switch
+        {
+            0 => "Nenhuma predefinição foi importada.",
+            1 => $"Predefinição \"{imported[0].Name}\" importada.",
+            _ => $"{imported.Count} predefinições importadas.",
+        };
+        if (errors.Count > 0) message += "\n\nCom problema:\n" + string.Join("\n", errors);
+        MessageBox.Show(this, message, "Importar predefinições", MessageBoxButton.OK,
+            errors.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
+    }
+
+    private void OnProfileExport(object sender, RoutedEventArgs e)
+    {
+        // Sem predefinição escolhida, exporta as faixas como estão agora.
+        var profile = SelectedProfile;
+        if (profile is null)
+        {
+            var name = NameDialog.Ask(this, "Exportar faixas atuais", "Nome da predefinição no arquivo:", "Minha EQ",
+                EqProfile.MaxNameLength);
+            if (name is null) return;
+            profile = new EqProfile(name, CurrentGains);
+        }
+
+        var invalid = System.IO.Path.GetInvalidFileNameChars();
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Exportar predefinição de EQ",
+            Filter = ProfileFileFilter,
+            DefaultExt = EqProfileFile.Extension,
+            FileName = new string(profile.Name.Select(c => invalid.Contains(c) ? '_' : c).ToArray()) + EqProfileFile.Extension,
+        };
+        if (dialog.ShowDialog(this) != true) return;
+
+        try
+        {
+            System.IO.File.WriteAllText(dialog.FileName, EqProfileFile.Serialize([profile]));
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, $"Não foi possível exportar:\n{ex.Message}", "Headset Deck", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
     private void OnRefresh(object sender, RoutedEventArgs e) => Connect();
 
     private void OnNavigate(object sender, SelectionChangedEventArgs e)
     {
         if (PageAudio is null) return; // ainda inicializando
-        UIElement[] pages = [PageAudio, PageMic, PageSound];
+        UIElement[] pages = [PageAudio, PageMic, PageSound, PageAppearance];
         for (var i = 0; i < pages.Length; i++)
             pages[i].Visibility = Show(i == Nav.SelectedIndex);
         SyncHeadset();
+        if (Nav.SelectedIndex == AppearancePage) SyncTheme();
+    }
+
+    // ---------- aparência ----------
+
+    private const int AppearancePage = 3;
+
+    private void SyncTheme()
+    {
+        var selected = App.Settings.Theme switch
+        {
+            AppTheme.Light => ThemeLight,
+            AppTheme.Dark => ThemeDark,
+            _ => ThemeSystem,
+        };
+        selected.IsChecked = true;
+        ThemeSystemHint.Text = $"Segue o Windows (agora: {(AppSettings.IsSystemDark() ? "escuro" : "claro")})";
+    }
+
+    private void OnThemeChoice(object sender, RoutedEventArgs e)
+    {
+        var theme = sender == ThemeLight ? AppTheme.Light : sender == ThemeDark ? AppTheme.Dark : AppTheme.System;
+        if (theme == App.Settings.Theme) return;
+        App.Settings.Theme = theme;
+        App.Settings.Save();
+        App.ApplyTheme(theme);
+    }
+
+    // O usuário trocou o tema do Windows com o app aberto: atualiza o texto do cartão "Padrão do Windows".
+    private void OnSystemPreferenceChanged(object sender, Microsoft.Win32.UserPreferenceChangedEventArgs e)
+    {
+        if (e.Category == Microsoft.Win32.UserPreferenceCategory.General)
+            Dispatcher.BeginInvoke(SyncTheme);
     }
 }

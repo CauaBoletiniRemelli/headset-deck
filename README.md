@@ -30,11 +30,12 @@ Antes de abrir o Headset Deck, feche o software original do fabricante: só um p
 - Volume e mudo do microfone, com medidor de entrada
 - Retorno de voz (ouvir o próprio microfone) e volume do retorno
 - Modo de som, um por vez, como o headset exige:
-  - **Equalizador**: 5 predefinições e um personalizado de 10 bandas
+  - **Equalizador**: 5 predefinições e um personalizado de 10 bandas, com
+    predefinições próprias que você salva, importa e exporta para compartilhar
   - **Ambiente**: ar livre, sala de estar, teatro, jogo
   - **Surround 7.1** virtual
 - Nível de bateria e indicação de carregamento
-- Tema claro/escuro seguindo o Windows 11
+- Tema claro, escuro ou seguindo o Windows, escolhido na aba Aparência
 
 
 ## Modelos
