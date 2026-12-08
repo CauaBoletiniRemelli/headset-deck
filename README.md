@@ -77,12 +77,29 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 Gera em `artifacts\` a versão portátil e o instalador (este precisa do [Inno Setup 6](https://jrsoftware.org/isinfo.php)).
 A versão é definida em `Directory.Build.props`.
 
+### Lançar uma versão
+
+As releases são publicadas pelo GitHub Actions (`.github/workflows/release.yml`):
+
+1. Mude `<Version>` em `Directory.Build.props` (ex.: `0.3.0`) e faça commit.
+2. Crie e envie a tag correspondente:
+   ```
+   git tag v0.3.0
+   git push origin v0.3.0
+   ```
+
+O GitHub roda os testes, gera o instalador e a versão portátil e publica a release com os SHA-256 e a lista de mudanças.
+Versões `0.x` saem como *pre-release*. Se a tag não bater com a versão do projeto, nada é publicado.
+A cada push, o workflow `CI` compila e roda os testes.
+
 ## Estrutura
 
 - `src/HeadsetConfig.Core`: detecção do dispositivo, áudio do Windows, protocolo serial (`Headset`), lista de modelos (`DeviceLocator`)
 - `src/HeadsetConfig.App`: interface WPF (tema Fluent)
 - `tools/SerialProbe`: ferramenta de linha de comando para investigar o protocolo
 - `installer/`: script do instalador (Inno Setup)
+- `tests/`: testes automatizados do Core
+- `.github/`: CI e releases automáticas
 - `docs/protocolo.md`: formato dos pacotes
 
 ### SerialProbe
