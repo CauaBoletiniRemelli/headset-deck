@@ -3,7 +3,7 @@
   <PropertyGroup>
     <Authors>Cauã Boletini Remelli</Authors>
     <Product>Headset Deck</Product>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <Copyright>Copyright © 2026 Cauã Boletini Remelli. Licenciado sob a GPL v3 ou posterior.</Copyright>
     <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
   </PropertyGroup>
