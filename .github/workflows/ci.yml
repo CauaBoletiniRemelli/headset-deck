@@ -1,0 +1,23 @@
+# Compila e roda os testes a cada push e pull request.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Compilar
+        run: dotnet build -c Release
+
+      - name: Testes
+        run: dotnet test -c Release --no-build

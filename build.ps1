@@ -1,6 +1,11 @@
-# Gera os arquivos de distribuição em artifacts\:
+﻿# Gera os arquivos de distribuição em artifacts\:
 #   HeadsetDeck-<versão>-portable.exe   executável único, não precisa instalar
 #   HeadsetDeck-<versão>-Setup.exe      instalador (precisa do Inno Setup 6)
+#   SHA256SUMS.txt                      hashes para conferir os downloads
+#
+#   -RequireInstaller   falha se o Inno Setup não estiver instalado (usado no GitHub Actions)
+param([switch]$RequireInstaller)
+
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
@@ -16,10 +21,17 @@ Copy-Item artifacts/publish/HeadsetDeck.exe "artifacts/HeadsetDeck-$version-port
 $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
           "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
           "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
-if (-not $iscc) { Write-Warning 'Inno Setup 6 não encontrado: instalador não gerado.'; return }
-& $iscc /Q "/DAppVersion=$version" installer\HeadsetDeck.iss
-if ($LASTEXITCODE) { throw 'Inno Setup falhou' }
-
-Get-ChildItem artifacts -File | ForEach-Object {
-    '{0,-40} {1,6:N1} MB  SHA256 {2}' -f $_.Name, ($_.Length / 1MB), (Get-FileHash $_.FullName).Hash
+if ($iscc) {
+    & $iscc /Q "/DAppVersion=$version" installer\HeadsetDeck.iss
+    if ($LASTEXITCODE) { throw 'Inno Setup falhou' }
+} elseif ($RequireInstaller) {
+    throw 'Inno Setup 6 não encontrado.'
+} else {
+    Write-Warning 'Inno Setup 6 não encontrado: instalador não gerado.'
 }
+
+$files = Get-ChildItem artifacts -File -Filter *.exe
+$files | ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName).Hash.ToLower(), $_.Name } |
+    Set-Content artifacts/SHA256SUMS.txt -Encoding ascii
+$files | ForEach-Object { '{0,-40} {1,6:N1} MB' -f $_.Name, ($_.Length / 1MB) }
+Get-Content artifacts/SHA256SUMS.txt
