@@ -1,0 +1,207 @@
+<Window x:Class="HeadsetConfig.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Headset Deck" Width="940" Height="660" MinWidth="760" MinHeight="520"
+        WindowStartupLocation="CenterScreen">
+    <Window.Resources>
+        <!-- Botão de ícone que alterna entre "som ativo" e "mudo". Herda o visual Fluent do ToggleButton. -->
+        <Style x:Key="IconToggle" TargetType="ToggleButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
+            <Setter Property="FontSize" Value="18" />
+            <Setter Property="Width" Value="44" />
+            <Setter Property="Height" Value="36" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style x:Key="SpeakerMuteToggle" TargetType="ToggleButton" BasedOn="{StaticResource IconToggle}">
+            <Setter Property="Content" Value="&#xE767;" />
+            <Setter Property="ToolTip" Value="Silenciar o fone" />
+            <Setter Property="AutomationProperties.Name" Value="Silenciar o fone" />
+            <Style.Triggers>
+                <Trigger Property="IsChecked" Value="True">
+                    <Setter Property="Content" Value="&#xE74F;" />
+                    <Setter Property="ToolTip" Value="Fone mudo. Clique para ativar o som" />
+                    <Setter Property="AutomationProperties.Name" Value="Ativar o som do fone" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="MicMuteToggle" TargetType="ToggleButton" BasedOn="{StaticResource IconToggle}">
+            <Setter Property="Content" Value="&#xE720;" />
+            <Setter Property="ToolTip" Value="Silenciar o microfone" />
+            <Setter Property="AutomationProperties.Name" Value="Silenciar o microfone" />
+            <Style.Triggers>
+                <Trigger Property="IsChecked" Value="True">
+                    <Setter Property="Content" Value="&#xF781;" />
+                    <Setter Property="ToolTip" Value="Microfone mudo. Clique para ativar" />
+                    <Setter Property="AutomationProperties.Name" Value="Ativar o microfone" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="220" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Barra lateral -->
+        <DockPanel Margin="12">
+            <StackPanel DockPanel.Dock="Top" Margin="8,4,8,16">
+                <TextBlock x:Name="DeviceNameText" Text="Headset" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                    <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="Gray" VerticalAlignment="Center" />
+                    <TextBlock x:Name="StatusText" Text="Procurando…" Margin="8,0,0,0" Style="{StaticResource Hint}" />
+                </StackPanel>
+                <TextBlock x:Name="BatteryText" Margin="0,4,0,0" Style="{StaticResource Hint}" />
+            </StackPanel>
+            <Button DockPanel.Dock="Bottom" Content="Procurar headset de novo" Click="OnRefresh" HorizontalAlignment="Stretch" />
+            <ListBox x:Name="Nav" SelectionChanged="OnNavigate" BorderThickness="0" Background="Transparent">
+                <ListBoxItem Content="🎧  Áudio" IsSelected="True" />
+                <ListBoxItem Content="🎙️  Microfone" />
+                <ListBoxItem Content="🎚️  Modo de som" />
+            </ListBox>
+        </DockPanel>
+
+        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+            <Grid Margin="24,20,28,20">
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition /></Grid.RowDefinitions>
+
+                <Border x:Name="Notice" Grid.Row="0" Visibility="Collapsed" Style="{StaticResource Card}" Margin="0,0,0,16"
+                        Background="{DynamicResource SystemFillColorCautionBackgroundBrush}">
+                    <TextBlock x:Name="NoticeText" TextWrapping="Wrap" />
+                </Border>
+
+                <!-- Áudio -->
+                <StackPanel Grid.Row="1" x:Name="PageAudio">
+                    <TextBlock Text="Áudio" Style="{StaticResource PageTitle}" />
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <DockPanel>
+                                <ToggleButton x:Name="SpeakerMute" DockPanel.Dock="Right" Style="{StaticResource SpeakerMuteToggle}" Click="OnSpeakerMute" />
+                                <TextBlock Text="Volume geral" Style="{StaticResource CardTitle}" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <DockPanel Margin="0,12,0,0">
+                                <TextBlock x:Name="SpeakerValue" DockPanel.Dock="Right" Width="40" TextAlignment="Right" VerticalAlignment="Center" />
+                                <Slider x:Name="SpeakerSlider" Minimum="0" Maximum="100" ValueChanged="OnSpeakerVolume" IsMoveToPointEnabled="True" />
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Balanço" Style="{StaticResource CardTitle}" />
+                            <TextBlock Text="Ajuste o lado esquerdo e o direito separadamente. Útil se um lado soa mais alto que o outro." Style="{StaticResource Hint}" />
+                            <Grid Margin="0,12,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="80" /><ColumnDefinition Width="*" /><ColumnDefinition Width="40" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
+                                <TextBlock Text="Esquerdo" VerticalAlignment="Center" />
+                                <Slider x:Name="LeftSlider" Grid.Column="1" Minimum="0" Maximum="100" ValueChanged="OnChannel" Tag="0" IsMoveToPointEnabled="True" />
+                                <TextBlock x:Name="LeftValue" Grid.Column="2" TextAlignment="Right" VerticalAlignment="Center" />
+                                <TextBlock Grid.Row="1" Text="Direito" VerticalAlignment="Center" Margin="0,8,0,0" />
+                                <Slider x:Name="RightSlider" Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="100" ValueChanged="OnChannel" Tag="1" IsMoveToPointEnabled="True" Margin="0,8,0,0" />
+                                <TextBlock x:Name="RightValue" Grid.Row="1" Grid.Column="2" TextAlignment="Right" VerticalAlignment="Center" Margin="0,8,0,0" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- Microfone -->
+                <StackPanel Grid.Row="1" x:Name="PageMic" Visibility="Collapsed">
+                    <TextBlock Text="Microfone" Style="{StaticResource PageTitle}" />
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <DockPanel>
+                                <ToggleButton x:Name="MicMute" DockPanel.Dock="Right" Style="{StaticResource MicMuteToggle}" Click="OnMicMute" />
+                                <TextBlock Text="Volume de entrada" Style="{StaticResource CardTitle}" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <DockPanel Margin="0,12,0,0">
+                                <TextBlock x:Name="MicValue" DockPanel.Dock="Right" Width="40" TextAlignment="Right" VerticalAlignment="Center" />
+                                <Slider x:Name="MicSlider" Minimum="0" Maximum="100" ValueChanged="OnMicVolume" IsMoveToPointEnabled="True" />
+                            </DockPanel>
+                            <TextBlock Text="Fale algo para testar:" Style="{StaticResource Hint}" Margin="0,16,0,6" />
+                            <ProgressBar x:Name="MicMeter" Minimum="0" Maximum="1" Height="6" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}" x:Name="MonitorCard" IsEnabled="False">
+                        <StackPanel>
+                            <DockPanel>
+                                <CheckBox x:Name="MonitorToggle" DockPanel.Dock="Right" Content="Ligado" Click="OnMonitor" />
+                                <TextBlock Text="Ouvir minha voz (retorno)" Style="{StaticResource CardTitle}" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <TextBlock Text="Reproduz sua voz no fone enquanto você fala, para você não falar alto demais." Style="{StaticResource Hint}" />
+                            <DockPanel Margin="0,12,0,0">
+                                <TextBlock x:Name="MonitorValue" DockPanel.Dock="Right" Width="40" TextAlignment="Right" VerticalAlignment="Center" />
+                                <Slider x:Name="MonitorSlider" Minimum="0" Maximum="100" IsMoveToPointEnabled="True"
+                                        ValueChanged="OnMonitorVolume" Thumb.DragCompleted="OnMonitorDragCompleted" />
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- Modo de som -->
+                <StackPanel Grid.Row="1" x:Name="PageSound" Visibility="Collapsed">
+                    <TextBlock Text="Modo de som" Style="{StaticResource PageTitle}" />
+                    <StackPanel x:Name="SoundControls" IsEnabled="False">
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="O headset aplica um processamento por vez. Escolha qual:" Style="{StaticResource Hint}" Margin="0,0,0,12" />
+                                <UniformGrid Columns="3">
+                                    <RadioButton x:Name="ModeEq" GroupName="mode" Click="OnModeClick" Margin="0,0,12,0">
+                                        <StackPanel>
+                                            <TextBlock Text="Equalizador" FontWeight="SemiBold" />
+                                            <TextBlock Text="Graves, médios e agudos" Style="{StaticResource Hint}" />
+                                        </StackPanel>
+                                    </RadioButton>
+                                    <RadioButton x:Name="ModeAmbience" GroupName="mode" Click="OnModeClick" Margin="0,0,12,0">
+                                        <StackPanel>
+                                            <TextBlock Text="Ambiente" FontWeight="SemiBold" />
+                                            <TextBlock Text="Simula a acústica de um lugar" Style="{StaticResource Hint}" />
+                                        </StackPanel>
+                                    </RadioButton>
+                                    <RadioButton x:Name="ModeSurround" GroupName="mode" Click="OnModeClick">
+                                        <StackPanel>
+                                            <TextBlock Text="Surround 7.1" FontWeight="SemiBold" />
+                                            <TextBlock Text="Posição dos sons em jogos e filmes" Style="{StaticResource Hint}" />
+                                        </StackPanel>
+                                    </RadioButton>
+                                </UniformGrid>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}" x:Name="EqPanel" Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock Text="Predefinição" Style="{StaticResource CardTitle}" />
+                                <WrapPanel x:Name="EqPresets" Margin="0,12,0,0" />
+                                <StackPanel x:Name="CustomEqPanel" Visibility="Collapsed" Margin="0,16,0,0">
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Content="Zerar" Click="OnEqReset" />
+                                        <TextBlock Text="Arraste as barras para ajustar cada faixa (−12 a +12 dB)." Style="{StaticResource Hint}" VerticalAlignment="Center" />
+                                    </DockPanel>
+                                    <UniformGrid x:Name="EqBands" Rows="1" Margin="0,16,0,0" Height="220" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}" x:Name="AmbiencePanel" Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock Text="Ambiente" Style="{StaticResource CardTitle}" />
+                                <WrapPanel x:Name="AmbienceChoices" Margin="0,12,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}" x:Name="SurroundPanel" Visibility="Collapsed">
+                            <DockPanel>
+                                <CheckBox x:Name="SurroundToggle" DockPanel.Dock="Right" Content="Ligado" VerticalAlignment="Center" Click="OnSurroundToggle" />
+                                <StackPanel>
+                                    <TextBlock Text="Surround virtual 7.1" Style="{StaticResource CardTitle}" />
+                                    <TextBlock Text="Ajuda a perceber de onde vêm os sons. Para música, costuma soar melhor desligado." Style="{StaticResource Hint}" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+        </ScrollViewer>
+    </Grid>
+</Window>
