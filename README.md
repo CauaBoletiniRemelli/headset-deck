@@ -35,7 +35,18 @@ Antes de abrir o Headset Deck, feche o software original do fabricante: só um p
   - **Ambiente**: ar livre, sala de estar, teatro, jogo
   - **Surround 7.1** virtual
 - Nível de bateria e indicação de carregamento
-- Tema claro, escuro ou seguindo o Windows, escolhido na aba Aparência
+- Tema claro, escuro ou seguindo o Windows
+- Roda em segundo plano, com ícone na bandeja, e pode iniciar com o Windows
+
+### Por que deixar o app aberto
+
+O headset volta ao padrão de fábrica sempre que perde energia: ao ser desconectado, ao desligar o computador e,
+em alguns casos, ao reiniciá-lo. Ele fica sem modo de som ativo e com o retorno de voz **ligado**
+(detalhes em [docs/protocolo.md](docs/protocolo.md#memória-do-aparelho)).
+
+Com o Headset Deck rodando, suas configurações voltam sozinhas: modo de som, equalizador e retorno de voz.
+Fechar a janela deixa o app na bandeja, ao lado do relógio. Para sair de vez, clique no ícone com o botão direito
+e escolha **Sair**. Em **Configurações** dá para desligar isso e escolher iniciar com o Windows.
 
 
 ## Modelos
@@ -97,6 +108,7 @@ A cada push, o workflow `CI` compila e roda os testes.
 - `src/HeadsetConfig.Core`: detecção do dispositivo, áudio do Windows, protocolo serial (`Headset`), lista de modelos (`DeviceLocator`)
 - `src/HeadsetConfig.App`: interface WPF (tema Fluent)
 - `tools/SerialProbe`: ferramenta de linha de comando para investigar o protocolo
+- `assets/HeadsetDeck.ico`: ícone do app, gerado por `tools/make-icon.ps1` (rode de novo após mudar o desenho)
 - `installer/`: script do instalador (Inno Setup)
 - `tests/`: testes automatizados do Core
 - `.github/`: CI e releases automáticas

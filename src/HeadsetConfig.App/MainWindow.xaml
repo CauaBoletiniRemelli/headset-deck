@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:HeadsetConfig.App"
         Title="Headset Deck" Width="940" Height="660" MinWidth="760" MinHeight="520"
-        WindowStartupLocation="CenterScreen">
+        WindowStartupLocation="CenterScreen" Icon="/HeadsetDeck.ico">
     <Window.Resources>
         <!-- Botão de ícone que alterna entre "som ativo" e "mudo". Herda o visual Fluent do ToggleButton. -->
         <Style x:Key="IconToggle" TargetType="ToggleButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
@@ -88,7 +88,7 @@
                 <ListBoxItem Content="🎧  Áudio" IsSelected="True" />
                 <ListBoxItem Content="🎙️  Microfone" />
                 <ListBoxItem Content="🎚️  Modo de som" />
-                <ListBoxItem Content="🎨  Aparência" />
+                <ListBoxItem Content="⚙️  Configurações" />
             </ListBox>
         </DockPanel>
 
@@ -245,9 +245,9 @@
                     </StackPanel>
                 </StackPanel>
 
-                <!-- Aparência -->
-                <StackPanel Grid.Row="1" x:Name="PageAppearance" Visibility="Collapsed">
-                    <TextBlock Text="Aparência" Style="{StaticResource PageTitle}" />
+                <!-- Configurações -->
+                <StackPanel Grid.Row="1" x:Name="PageSettings" Visibility="Collapsed">
+                    <TextBlock Text="Configurações" Style="{StaticResource PageTitle}" />
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
                             <TextBlock Text="Tema" Style="{StaticResource CardTitle}" />
@@ -278,6 +278,32 @@
                                     </StackPanel>
                                 </RadioButton>
                             </UniformGrid>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Segundo plano" Style="{StaticResource CardTitle}" />
+                            <TextBlock Text="O headset volta ao padrão de fábrica sempre que perde energia: ao ser desconectado, ao desligar o computador e, em alguns casos, ao reiniciá-lo. Com o app rodando, suas configurações voltam sozinhas."
+                                       Style="{StaticResource Hint}" />
+
+                            <CheckBox x:Name="RestoreBox" Margin="0,16,0,0" Click="OnRestoreOption">
+                                <StackPanel>
+                                    <TextBlock Text="Reaplicar minhas configurações ao conectar o headset" />
+                                    <TextBlock Text="Modo de som, equalizador e retorno de voz, como você deixou da última vez." Style="{StaticResource Hint}" Margin="0,2,0,0" />
+                                </StackPanel>
+                            </CheckBox>
+                            <CheckBox x:Name="CloseToTrayBox" Margin="0,12,0,0" Click="OnCloseToTrayOption">
+                                <StackPanel>
+                                    <TextBlock Text="Ao fechar a janela, continuar na bandeja" />
+                                    <TextBlock Text="O ícone fica ao lado do relógio. Para sair de vez, clique nele com o botão direito e escolha Sair." Style="{StaticResource Hint}" Margin="0,2,0,0" />
+                                </StackPanel>
+                            </CheckBox>
+                            <CheckBox x:Name="StartWithWindowsBox" Margin="0,12,0,0" Click="OnStartWithWindowsOption">
+                                <StackPanel>
+                                    <TextBlock Text="Iniciar com o Windows" />
+                                    <TextBlock Text="Abre na bandeja, sem mostrar a janela, quando você entra no Windows." Style="{StaticResource Hint}" Margin="0,2,0,0" />
+                                </StackPanel>
+                            </CheckBox>
                         </StackPanel>
                     </Border>
                 </StackPanel>

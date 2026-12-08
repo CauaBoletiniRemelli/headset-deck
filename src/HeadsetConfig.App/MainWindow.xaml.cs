@@ -13,6 +13,13 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _meterTimer = new() { Interval = TimeSpan.FromMilliseconds(50) };
     private readonly DispatcherTimer _batteryTimer = new() { Interval = TimeSpan.FromMinutes(1) };
     private readonly DispatcherTimer _eqDebounce = new() { Interval = TimeSpan.FromMilliseconds(200) };
+    // O Windows avisa várias vezes seguidas quando um aparelho entra ou sai; espera assentar antes de procurar.
+    private readonly DispatcherTimer _deviceCheck = new() { Interval = TimeSpan.FromMilliseconds(1500) };
+    // Reserva caso algum aviso do Windows se perca: compara a lista de portas COM (leitura barata do registro).
+    private readonly DispatcherTimer _portPoll = new() { Interval = TimeSpan.FromSeconds(5) };
+    private readonly TrayIcon _tray = new();
+    private DeviceNotifications? _deviceNotifications;
+    private string[] _knownPorts = [];
     private readonly Dictionary<EqPreset, RadioButton> _presetButtons = [];
     private readonly Dictionary<Ambience, RadioButton> _ambienceButtons = [];
     private readonly Slider[] _eqSliders = new Slider[Headset.EqBands];
@@ -26,6 +33,9 @@ public partial class MainWindow : Window
     private List<EqProfile> _profiles = EqProfileStore.Load();
     private bool _applyingProfile;     // barras sendo movidas por uma predefinição escolhida
     private bool _updatingProfileList; // lista sendo recarregada: não aplicar a seleção
+    private bool _restorePending;      // conectou agora: reaplicar as configurações salvas quando o estado chegar
+    private bool _portLost;            // a porta do headset sumiu (desconectado), mesmo que já tenha voltado
+    private bool _allowClose;          // fechar de verdade, sem ir para a bandeja
 
     private static readonly (EqPreset Preset, string Label)[] Presets =
     [
@@ -49,15 +59,156 @@ public partial class MainWindow : Window
         _batteryTimer.Tick += (_, _) => _headset?.RequestBattery();
         _eqDebounce.Tick += (_, _) => { _eqDebounce.Stop(); _headset?.SetCustomEq(_eqSliders.Select(s => (int)s.Value).ToArray()); };
 
+        _deviceCheck.Tick += (_, _) => CheckDevice();
+
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnSystemPreferenceChanged;
+        Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
+
+        _tray.OpenRequested += (_, _) => ShowFromTray();
+        _tray.ExitRequested += (_, _) => { AllowClose(); Close(); };
 
         RefreshProfileList(null);
-        Loaded += (_, _) => { SyncTheme(); Connect(); };
+        // Conecta assim que a janela tem um handle, mesmo que ela comece escondida na bandeja.
+        SourceInitialized += (_, _) =>
+        {
+            var handle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            System.Windows.Interop.HwndSource.FromHwnd(handle).AddHook(WndProc);
+            _deviceNotifications = new DeviceNotifications(handle);
+            Connect();
+            _portPoll.Start();
+        };
+        _portPoll.Tick += (_, _) => PollPorts();
+        Loaded += (_, _) => { SyncTheme(); SyncOptions(); };
+        IsVisibleChanged += (_, _) => UpdateMeterTimer(); // o medidor do microfone só importa com a janela à vista
+        Closing += (_, e) =>
+        {
+            if (_allowClose || !App.Settings.CloseToTray) return;
+            e.Cancel = true;
+            HideToTray();
+        };
         Closed += (_, _) =>
         {
             Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnSystemPreferenceChanged;
-            _meterTimer.Stop(); _batteryTimer.Stop(); Disconnect(); _audio.Dispose();
+            Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+            _meterTimer.Stop(); _batteryTimer.Stop(); _deviceCheck.Stop(); _portPoll.Stop(); Disconnect(); _audio.Dispose();
+            _deviceNotifications?.Dispose();
+            _tray.Dispose();
+            Application.Current.Shutdown();
         };
+    }
+
+    // ---------- bandeja ----------
+
+    /// <summary>O próximo fechamento encerra o app (Sair, logoff, desligamento, instalador).</summary>
+    public void AllowClose() => _allowClose = true;
+
+    public void ShowFromTray()
+    {
+        Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    private void HideToTray()
+    {
+        Hide();
+        if (App.Settings.TrayHintShown) return;
+        _tray.ShowNotification("O Headset Deck continua aberto",
+            "Ele fica aqui na bandeja para reaplicar suas configurações quando o headset for conectado. " +
+            "Para sair, clique no ícone com o botão direito.");
+        App.Settings.TrayHintShown = true;
+        App.Settings.Save();
+    }
+
+    private void UpdateTrayStatus()
+    {
+        var h = _headset;
+        _tray.SetStatus(
+            _detected is null && !_audio.HasSpeaker ? "Headset desconectado"
+            : h?.BatteryPercent is int pct ? $"Bateria {pct}%{(h.IsCharging ? ", carregando" : "")}"
+            : "Conectado");
+    }
+
+    private void UpdateMeterTimer()
+    {
+        if (_audio.HasMicrophone && IsVisible) _meterTimer.Start(); else _meterTimer.Stop();
+    }
+
+    // ---------- aparelho conectado/desconectado ----------
+
+    private const int WM_DEVICECHANGE = 0x0219;
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WM_DEVICECHANGE)
+        {
+            var kind = (int)wParam;
+            if ((kind == DeviceNotifications.DeviceArrival || kind == DeviceNotifications.DeviceRemoveComplete)
+                && DeviceNotifications.InterfacePath(lParam) is { } path && IsHeadsetPath(path))
+            {
+                DebugLog.Write($"Headset {(kind == DeviceNotifications.DeviceArrival ? "chegou" : "saiu")}: {path}");
+                // Enquanto a porta está aberta, ela continua na lista do Windows mesmo com o headset fora,
+                // e desconectar e reconectar rápido devolve o mesmo nome. Por isso vale o aviso, não a lista.
+                _portLost = true;
+                if (kind == DeviceNotifications.DeviceRemoveComplete && _headset is not null)
+                {
+                    Disconnect(); // solta a porta para o Windows terminar de remover o aparelho
+                    SyncHeadset();
+                }
+            }
+            _deviceCheck.Stop();
+            _deviceCheck.Start();
+        }
+        return IntPtr.Zero;
+    }
+
+    private static bool IsHeadsetPath(string path) =>
+        DeviceLocator.Models.Any(m => path.Contains($"VID_{m.VendorId}&PID_{m.ProductId}", StringComparison.OrdinalIgnoreCase));
+
+    private void PollPorts()
+    {
+        var ports = System.IO.Ports.SerialPort.GetPortNames().Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (ports.SequenceEqual(_knownPorts, StringComparer.OrdinalIgnoreCase)) return;
+        _knownPorts = ports;
+        DebugLog.Write($"Portas mudaram: {string.Join(",", ports)}");
+        if (_detected is { } d && !ports.Contains(d.PortName, StringComparer.OrdinalIgnoreCase))
+            _portLost = true;
+        if (!_deviceCheck.IsEnabled) CheckDevice();
+    }
+
+    private void CheckDevice()
+    {
+        _deviceCheck.Stop();
+        _knownPorts = System.IO.Ports.SerialPort.GetPortNames().Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        var found = DeviceLocator.Find();
+        DebugLog.Write($"CheckDevice: found={found?.PortName} detected={_detected?.PortName} portLost={_portLost}");
+        if (_portLost || found?.PortName != _detected?.PortName)
+        {
+            // Saiu, entrou ou foi religado (e voltou ao padrão de fábrica): conecta de novo.
+            _portLost = false;
+            Connect();
+        }
+        else if (found is not null && (!_audio.HasSpeaker || !_audio.HasMicrophone))
+        {
+            // A porta de controle aparece antes do fone e do microfone no Windows.
+            _audio.Refresh(found.ContainerId);
+            DeviceNameText.Text = _audio.DeviceName ?? DeviceNameText.Text;
+            SyncAudio();
+            SyncHeadset();
+            UpdateMeterTimer();
+        }
+    }
+
+    // Ao voltar da suspensão o headset pode ter ficado sem energia, mesmo sem o Windows avisar que ele saiu.
+    private void OnPowerModeChanged(object sender, Microsoft.Win32.PowerModeChangedEventArgs e)
+    {
+        if (e.Mode != Microsoft.Win32.PowerModes.Resume) return;
+        Dispatcher.BeginInvoke(() =>
+        {
+            _portLost = true;
+            _deviceCheck.Stop();
+            _deviceCheck.Start();
+        });
     }
 
     private void BuildSoundControls()
@@ -121,6 +272,7 @@ public partial class MainWindow : Window
     {
         Disconnect();
         _detected = DeviceLocator.Find();
+        DebugLog.Write($"Connect: {_detected?.PortName}");
         _audio.Refresh(_detected?.ContainerId);
 
         var port = _detected?.PortName;
@@ -133,12 +285,27 @@ public partial class MainWindow : Window
                 _transport.Open();
                 _headset = new Headset(_transport);
                 _headset.Changed += (_, _) => Dispatcher.BeginInvoke(SyncHeadset);
+                _headset.SettingsChanged += (_, settings) => Dispatcher.BeginInvoke(() =>
+                {
+                    App.Settings.Headset = settings;
+                    App.Settings.Save();
+                });
+                _restorePending = true;
                 _headset.RequestState();
                 _batteryTimer.Start();
             }
+            catch (System.IO.FileNotFoundException)
+            {
+                // A porta ainda aparece na lista por um instante depois que o headset sai: é só desconectado.
+                DebugLog.Write($"Connect: {port} sumiu");
+                Disconnect();
+                _detected = null;
+                port = null;
+            }
             catch (Exception ex) when (ex is UnauthorizedAccessException or System.IO.IOException)
             {
-                _portProblem = ex is UnauthorizedAccessException
+                DebugLog.Write($"Connect falhou: {ex.Message}");
+            _portProblem = ex is UnauthorizedAccessException
                     ? "A porta de controle está em uso por outro programa. Feche o app original do headset e clique em \"Procurar headset de novo\"."
                     : $"Não foi possível abrir a porta de controle: {ex.Message}";
                 Disconnect();
@@ -153,11 +320,12 @@ public partial class MainWindow : Window
 
         SyncAudio();
         SyncHeadset();
-        if (_audio.HasMicrophone) _meterTimer.Start(); else _meterTimer.Stop();
+        UpdateMeterTimer();
     }
 
     private void Disconnect()
     {
+        _restorePending = false;
         _batteryTimer.Stop();
         _eqDebounce.Stop();
         _headset?.Dispose();
@@ -215,8 +383,18 @@ public partial class MainWindow : Window
             notices.Add("A versão do firmware deste headset ainda não é suportada para EQ, ambiente e surround.");
         Notice.Visibility = Show(notices.Count > 0);
         NoticeText.Text = string.Join(Environment.NewLine + Environment.NewLine, notices);
+        UpdateTrayStatus();
 
         if (h is null) return;
+
+        // O headset acabou de ser conectado e volta sempre ao padrão de fábrica: reaplica o que o usuário tinha escolhido.
+        if (_restorePending && h.IsStateComplete)
+        {
+            _restorePending = false;
+            DebugLog.Write($"Estado completo. Salvo={App.Settings.Headset is not null} igual={App.Settings.Headset?.SameAs(h.Snapshot())}");
+            if (App.Settings.RestoreOnConnect && App.Settings.Headset is { } saved && !saved.SameAs(h.Snapshot()))
+                h.Restore(saved); // as respostas chegam por Changed e atualizam a tela
+        }
 
         BatteryText.Text = h.BatteryPercent is int pct ? $"🔋 {pct}%{(h.IsCharging ? " · carregando" : "")}" : "";
 
@@ -474,16 +652,49 @@ public partial class MainWindow : Window
     private void OnNavigate(object sender, SelectionChangedEventArgs e)
     {
         if (PageAudio is null) return; // ainda inicializando
-        UIElement[] pages = [PageAudio, PageMic, PageSound, PageAppearance];
+        UIElement[] pages = [PageAudio, PageMic, PageSound, PageSettings];
         for (var i = 0; i < pages.Length; i++)
             pages[i].Visibility = Show(i == Nav.SelectedIndex);
         SyncHeadset();
-        if (Nav.SelectedIndex == AppearancePage) SyncTheme();
+        if (Nav.SelectedIndex == SettingsPage) { SyncTheme(); SyncOptions(); }
     }
 
-    // ---------- aparência ----------
+    // ---------- configurações ----------
 
-    private const int AppearancePage = 3;
+    private const int SettingsPage = 3;
+
+    private void SyncOptions()
+    {
+        RestoreBox.IsChecked = App.Settings.RestoreOnConnect;
+        CloseToTrayBox.IsChecked = App.Settings.CloseToTray;
+        StartWithWindowsBox.IsChecked = StartupRegistration.IsEnabled; // pode ter mudado no Gerenciador de Tarefas
+    }
+
+    private void OnRestoreOption(object sender, RoutedEventArgs e)
+    {
+        App.Settings.RestoreOnConnect = RestoreBox.IsChecked == true;
+        App.Settings.Save();
+    }
+
+    private void OnCloseToTrayOption(object sender, RoutedEventArgs e)
+    {
+        App.Settings.CloseToTray = CloseToTrayBox.IsChecked == true;
+        App.Settings.Save();
+    }
+
+    private void OnStartWithWindowsOption(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            StartupRegistration.Set(StartWithWindowsBox.IsChecked == true);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or System.IO.IOException)
+        {
+            MessageBox.Show(this, $"Não foi possível mudar a inicialização com o Windows:\n{ex.Message}", "Headset Deck",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        SyncOptions();
+    }
 
     private void SyncTheme()
     {

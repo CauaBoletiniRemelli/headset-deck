@@ -50,6 +50,10 @@ public sealed class Headset : IDisposable
     private byte[] _surroundExtra = [];
     // Flags de "modo ativo" de cada módulo (só no layout Current).
     private bool _eqActive, _ambienceActive, _surroundActive;
+    // Quais leituras já chegaram desde a conexão.
+    private bool _gotEffect, _gotSurround;
+    // O que o usuário pediu por último. Parte do estado lido e muda a cada comando.
+    private HeadsetSettings? _desired;
 
     public Headset(SerialTransport transport)
     {
@@ -60,9 +64,24 @@ public sealed class Headset : IDisposable
     /// <summary>Disparado (fora da thread da interface) quando algum estado muda.</summary>
     public event EventHandler? Changed;
 
+    /// <summary>
+    /// Disparado quando um comando do usuário muda as configurações, com o conjunto completo já atualizado.
+    /// Não dispara em <see cref="Restore"/>.
+    /// </summary>
+    public event EventHandler<HeadsetSettings>? SettingsChanged;
+
     public FirmwareLayout Layout { get; private set; }
     public bool HasState => Layout is FirmwareLayout.Current or FirmwareLayout.Legacy;
     public bool HasMicrophoneState { get; private set; }
+
+    /// <summary>Todas as leituras pedidas por <see cref="RequestState"/> já chegaram, e <see cref="Mode"/> é confiável.</summary>
+    public bool IsStateComplete => Layout switch
+    {
+        FirmwareLayout.Current => HasMicrophoneState && _gotEffect && _gotSurround,
+        // O firmware antigo informa o surround só por notificação, que pode não vir.
+        FirmwareLayout.Legacy => HasMicrophoneState && _gotEffect,
+        _ => false,
+    };
 
     /// <summary>Modo ativo. No firmware antigo o aparelho não informa: só é conhecido depois que o app escolhe um.</summary>
     public SoundMode Mode { get; private set; }
@@ -95,16 +114,86 @@ public sealed class Headset : IDisposable
 
     // ---------- comandos ----------
 
-    public void SetEqPreset(EqPreset preset) => SendEq(preset, CustomEq);
+    public void SetEqPreset(EqPreset preset)
+    {
+        WriteEq(preset, CustomEq);
+        AfterModeCommand(SoundMode.Equalizer);
+        Commit(s => s with { Mode = SoundMode.Equalizer, EqPreset = preset });
+    }
 
     /// <summary>Ativa o EQ personalizado com os ganhos informados (dB, de 32 Hz a 16 kHz).</summary>
     public void SetCustomEq(IReadOnlyList<int> gainsDb)
     {
         if (gainsDb.Count != EqBands) throw new ArgumentException($"São {EqBands} bandas.", nameof(gainsDb));
-        SendEq(EqPreset.Custom, gainsDb);
+        WriteEq(EqPreset.Custom, gainsDb);
+        AfterModeCommand(SoundMode.Equalizer);
+        Commit(s => s with { Mode = SoundMode.Equalizer, EqPreset = EqPreset.Custom, CustomEq = gainsDb.ToArray() });
     }
 
-    private void SendEq(EqPreset preset, IReadOnlyList<int> gains)
+    public void SetAmbience(Ambience ambience)
+    {
+        WriteAmbience(ambience);
+        AfterModeCommand(SoundMode.Ambience);
+        Commit(s => s with { Mode = SoundMode.Ambience, Ambience = ambience });
+    }
+
+    public void SetSurround(bool on)
+    {
+        WriteSurround(on);
+        AfterModeCommand(SoundMode.Surround);
+        Commit(s => s with { Mode = SoundMode.Surround, SurroundOn = on });
+    }
+
+    /// <summary>Retorno de voz: ouvir o próprio microfone no fone.</summary>
+    public void SetMonitor(bool on, int volumePercent)
+    {
+        WriteMonitor(on, volumePercent);
+        Send(Packet.Read(Module.Microphone));
+        Commit(s => s with { MonitorOn = on, MonitorVolume = Math.Clamp(volumePercent, 0, 100) });
+    }
+
+    /// <summary>Configurações atuais do aparelho, como lidas.</summary>
+    public HeadsetSettings Snapshot() =>
+        new(Mode, EqPreset, CustomEq.ToArray(), Ambience, SurroundOn, MonitorOn, MonitorVolume);
+
+    /// <summary>
+    /// Grava um conjunto completo de configurações, por exemplo as salvas antes de o headset perder energia.
+    /// Use depois de <see cref="IsStateComplete"/>: o microfone e o surround reaproveitam valores lidos.
+    /// </summary>
+    public void Restore(HeadsetSettings settings)
+    {
+        _desired = settings;
+        WriteMonitor(settings.MonitorOn, settings.MonitorVolume);
+
+        // Sem modo ativo (padrão de fábrica), gravar qualquer um deles o ativaria.
+        if (settings.Mode != SoundMode.None)
+        {
+            // Os modos são exclusivos: grava os inativos primeiro, para guardar a escolha de cada um,
+            // e por último o que deve ficar ativo.
+            var order = new[] { SoundMode.Equalizer, SoundMode.Ambience, SoundMode.Surround }
+                .OrderBy(m => m == settings.Mode);
+            foreach (var mode in order)
+            {
+                switch (mode)
+                {
+                    case SoundMode.Equalizer: WriteEq(settings.EqPreset, settings.CustomEq); break;
+                    case SoundMode.Ambience: WriteAmbience(settings.Ambience); break;
+                    case SoundMode.Surround: WriteSurround(settings.SurroundOn); break;
+                }
+            }
+            AfterModeCommand(settings.Mode);
+        }
+        Send(Packet.Read(Module.Microphone));
+    }
+
+    private void Commit(Func<HeadsetSettings, HeadsetSettings> change)
+    {
+        HeadsetSettings updated;
+        lock (_sync) updated = _desired = change(_desired ?? Snapshot());
+        SettingsChanged?.Invoke(this, updated);
+    }
+
+    private void WriteEq(EqPreset preset, IReadOnlyList<int> gains)
     {
         var encoded = gains.Select(g => unchecked((byte)(sbyte)Math.Clamp(g, EqMinDb, EqMaxDb))).ToArray();
         if (Layout == FirmwareLayout.Legacy)
@@ -118,21 +207,22 @@ public sealed class Headset : IDisposable
         {
             Send(new Packet(Module.Equalizer, Packet.SetAll, [(byte)preset, .. encoded]));
         }
-        AfterModeCommand(SoundMode.Equalizer);
     }
 
-    public void SetAmbience(Ambience ambience)
-    {
+    private void WriteAmbience(Ambience ambience) =>
         Send(new Packet(Module.Effect, Packet.SetAll, [(byte)ambience]));
-        AfterModeCommand(SoundMode.Ambience);
-    }
 
-    public void SetSurround(bool on)
+    private void WriteSurround(bool on)
     {
         // Sem estado lido, usa o padrão que o app original envia: [liga, 0, 1, 2].
         byte[] extra = _surroundExtra.Length > 0 ? _surroundExtra : Layout == FirmwareLayout.Legacy ? [0, 1, 2] : [0];
         Send(new Packet(Module.Surround, Packet.SetAll, [on ? (byte)1 : (byte)0, .. extra]));
-        AfterModeCommand(SoundMode.Surround);
+    }
+
+    private void WriteMonitor(bool on, int volumePercent)
+    {
+        byte[] data = [_micMute, _micVolume, on ? (byte)1 : (byte)0, (byte)Math.Clamp(volumePercent, 0, 100)];
+        Send(new Packet(Module.Microphone, Packet.SetAll, data));
     }
 
     private void AfterModeCommand(SoundMode mode)
@@ -146,20 +236,20 @@ public sealed class Headset : IDisposable
         RequestModes();
     }
 
-    /// <summary>Retorno de voz: ouvir o próprio microfone no fone.</summary>
-    public void SetMonitor(bool on, int volumePercent)
-    {
-        byte[] data = [_micMute, _micVolume, on ? (byte)1 : (byte)0, (byte)Math.Clamp(volumePercent, 0, 100)];
-        Send(new Packet(Module.Microphone, Packet.SetAll, data));
-        Send(Packet.Read(Module.Microphone));
-    }
-
     private void Send(Packet packet)
     {
         lock (_sync)
         {
             if (!_transport.IsOpen) return;
-            _transport.Send(packet.Encode());
+            try
+            {
+                _transport.Send(packet.Encode());
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException or TimeoutException)
+            {
+                // Headset desconectado com a porta aberta. A reconexão é detectada pela interface.
+                return;
+            }
             // O aparelho descarta comandos enviados colados um no outro.
             Thread.Sleep(20);
         }
@@ -196,6 +286,7 @@ public sealed class Headset : IDisposable
                 return ApplyEq(a);
 
             case Module.Effect when p.Command == Packet.GetAll:
+                _gotEffect = true;
                 if (Layout == FirmwareLayout.Current && a.Length >= 2)
                 {
                     _ambienceActive = a[0] != 0;
@@ -210,6 +301,7 @@ public sealed class Headset : IDisposable
                 return false;
 
             case Module.Surround when p.Command == Packet.GetAll:
+                _gotSurround = true;
                 if (Layout == FirmwareLayout.Current && a.Length >= 2)
                 {
                     _surroundActive = a[0] != 0;

@@ -41,6 +41,7 @@ OutputDir=..\artifacts
 OutputBaseFilename=HeadsetDeck-{#AppVersion}-Setup
 Compression=lzma2/ultra64
 SolidCompression=yes
+SetupIconFile=..\assets\HeadsetDeck.ico
 WizardStyle=modern
 CloseApplications=yes
 
@@ -58,6 +59,10 @@ Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreve
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
+
+[Registry]
+; "Iniciar com o Windows" é gravado pelo próprio app. Só garante que a desinstalação o remova.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "HeadsetDeck"; ValueType: none; Flags: uninsdeletevalue dontcreatekey
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
