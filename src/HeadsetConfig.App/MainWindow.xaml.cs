@@ -190,11 +190,20 @@ public partial class MainWindow : Window
         var ready = h is { HasState: true };
         SoundControls.IsEnabled = ready;
         MonitorCard.IsEnabled = h is not null;
+        // Sem o fone/microfone no Windows, os controles de volume não teriam o que controlar.
+        SpeakerCard.IsEnabled = BalanceCard.IsEnabled = _audio.HasSpeaker;
+        MicCard.IsEnabled = _audio.HasMicrophone;
 
         var notices = new List<string>();
         if (_portProblem is not null)
             notices.Add(_portProblem);
-        else if (h is null && Nav.SelectedIndex is 1 or 2)
+        else if (Nav.SelectedIndex switch
+                 {
+                     0 => !_audio.HasSpeaker,
+                     1 => !_audio.HasMicrophone || h is null,
+                     2 => h is null,
+                     _ => false,
+                 })
             notices.Add("Conecte o headset para usar estes recursos.");
         if (_detected is { Model.Tested: false })
             notices.Add($"Suporte experimental: este modelo ({_detected.Model.UsbId}) ainda não foi testado. " +

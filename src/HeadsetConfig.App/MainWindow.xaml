@@ -75,10 +75,12 @@
         <DockPanel Margin="12">
             <StackPanel DockPanel.Dock="Top" Margin="8,4,8,16">
                 <TextBlock x:Name="DeviceNameText" Text="Headset" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                    <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="Gray" VerticalAlignment="Center" />
+                <!-- DockPanel (e não StackPanel horizontal) para o texto poder quebrar em mais de uma linha. -->
+                <DockPanel Margin="0,6,0,0">
+                    <Ellipse x:Name="StatusDot" DockPanel.Dock="Left" Width="8" Height="8" Fill="Gray"
+                             VerticalAlignment="Top" Margin="0,6,0,0" />
                     <TextBlock x:Name="StatusText" Text="Procurando…" Margin="8,0,0,0" Style="{StaticResource Hint}" />
-                </StackPanel>
+                </DockPanel>
                 <TextBlock x:Name="BatteryText" Margin="0,4,0,0" Style="{StaticResource Hint}" />
             </StackPanel>
             <Button DockPanel.Dock="Bottom" Content="Procurar headset de novo" Click="OnRefresh" HorizontalAlignment="Stretch" />
@@ -102,7 +104,7 @@
                 <!-- Áudio -->
                 <StackPanel Grid.Row="1" x:Name="PageAudio">
                     <TextBlock Text="Áudio" Style="{StaticResource PageTitle}" />
-                    <Border Style="{StaticResource Card}">
+                    <Border Style="{StaticResource Card}" x:Name="SpeakerCard">
                         <StackPanel>
                             <DockPanel>
                                 <ToggleButton x:Name="SpeakerMute" DockPanel.Dock="Right" Style="{StaticResource SpeakerMuteToggle}" Click="OnSpeakerMute" />
@@ -114,7 +116,7 @@
                             </DockPanel>
                         </StackPanel>
                     </Border>
-                    <Border Style="{StaticResource Card}">
+                    <Border Style="{StaticResource Card}" x:Name="BalanceCard">
                         <StackPanel>
                             <TextBlock Text="Balanço" Style="{StaticResource CardTitle}" />
                             <TextBlock Text="Ajuste o lado esquerdo e o direito separadamente. Útil se um lado soa mais alto que o outro." Style="{StaticResource Hint}" />
@@ -137,7 +139,7 @@
                 <!-- Microfone -->
                 <StackPanel Grid.Row="1" x:Name="PageMic" Visibility="Collapsed">
                     <TextBlock Text="Microfone" Style="{StaticResource PageTitle}" />
-                    <Border Style="{StaticResource Card}">
+                    <Border Style="{StaticResource Card}" x:Name="MicCard">
                         <StackPanel>
                             <DockPanel>
                                 <ToggleButton x:Name="MicMute" DockPanel.Dock="Right" Style="{StaticResource MicMuteToggle}" Click="OnMicMute" />
